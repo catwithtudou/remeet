@@ -63,11 +63,13 @@ final class ContentEditorSession: ObservableObject {
         guard let index = drafts.firstIndex(where: { $0.id == selectedID }) else { return }
         drafts[index].tags = Quote(text: "", tags: drafts[index].quote.tags + (tag.map { [$0] } ?? [])).tags
         drafts[index].tagInput = ""
+        message = nil
     }
 
     func removeTag(_ tag: String) {
         guard let index = drafts.firstIndex(where: { $0.id == selectedID }) else { return }
         drafts[index].tags.removeAll { $0 == tag }
+        message = nil
     }
 
     func addDraft() {
@@ -373,6 +375,7 @@ struct ContentEditorView: View {
                 set: { value in
                     guard let index = editor.drafts.firstIndex(where: { $0.id == id }) else { return }
                     editor.drafts[index][keyPath: key] = value
+                    editor.message = nil
                 })
     }
 
@@ -488,10 +491,10 @@ struct ContentEditorView: View {
                 HStack {
                     if let failure = editor.failure {
                         Text(failure).foregroundStyle(.red).font(.callout)
-                    } else if dirty {
-                        Text("有未保存的修改 · 切换笔记会保留草稿").foregroundStyle(.secondary).font(.callout)
                     } else if let message = editor.message {
                         Text(message).foregroundStyle(.secondary).font(.callout)
+                    } else if dirty {
+                        Text("有未保存的修改 · 切换笔记会保留草稿").foregroundStyle(.secondary).font(.callout)
                     }
                     if editor.loaded && dirty {
                         Spacer()
