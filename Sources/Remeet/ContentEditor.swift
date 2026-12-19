@@ -63,11 +63,13 @@ final class ContentEditorSession: ObservableObject {
         guard let index = drafts.firstIndex(where: { $0.id == selectedID }) else { return }
         drafts[index].tags = Quote(text: "", tags: drafts[index].quote.tags + (tag.map { [$0] } ?? [])).tags
         drafts[index].tagInput = ""
+        message = nil
     }
 
     func removeTag(_ tag: String) {
         guard let index = drafts.firstIndex(where: { $0.id == selectedID }) else { return }
         drafts[index].tags.removeAll { $0 == tag }
+        message = nil
     }
 
     func addDraft() {
@@ -123,7 +125,8 @@ final class ContentEditorSession: ObservableObject {
     }
 
     func previewSelected() {
-        guard loaded, !dirty, let quote = selectedDraft?.quote else { return }
+        guard loaded, !dirty, let text = selectedDraft?.text,
+              let quote = model.store.quotes.first(where: { $0.text == text }) else { return }
         model.preview(quote)
     }
 
@@ -138,6 +141,9 @@ final class ContentEditorSession: ObservableObject {
         guard drafts.count == baseline.count else { return true }
         return zip(drafts, baseline).contains { draft, saved in draft.quote != saved }
     }
+
+    @Published private(set) var isUnreadable = false
+    var isMissing: Bool { loaded && fileData == nil && !isUnreadable }
 
     init(model: RecallModel) { self.model = model }
 
@@ -219,9 +225,16 @@ final class ContentEditorSession: ObservableObject {
 
     func load() {
         do {
-            apply(try model.store.editorSnapshot())
+            let snapshot = try model.store.editorSnapshot()
+            if !loaded || snapshot.fileData != fileData {
+                model.reload()
+            }
+            apply(snapshot)
             message = nil
-        } catch { failure = "无法载入内容：\(error.localizedDescription)" }
+        } catch {
+            isUnreadable = true
+            failure = "无法载入内容：\(error.localizedDescription)"
+        }
     }
 
     @discardableResult
@@ -341,6 +354,7 @@ final class ContentEditorSession: ObservableObject {
         baseline = drafts.map(\.quote)
         fileData = snapshot.fileData
         loaded = true
+        isUnreadable = false
         failure = nil
         importFailure = nil
     }
@@ -361,6 +375,7 @@ struct ContentEditorView: View {
                 set: { value in
                     guard let index = editor.drafts.firstIndex(where: { $0.id == id }) else { return }
                     editor.drafts[index][keyPath: key] = value
+                    editor.message = nil
                 })
     }
 
@@ -459,7 +474,10 @@ struct ContentEditorView: View {
                         }
                     } else {
                         Spacer()
-                        Text(editor.drafts.isEmpty ? "还没有笔记，点击“新增一条”开始。" : filtered.isEmpty ? "没有匹配的笔记，试试其他关键词或标签。" : "从左侧选择一条笔记。")
+                        Text(editor.isUnreadable ? "暂时无法读取笔记，原文件未被修改。请打开数据目录检查文件，处理后重新载入。" :
+                            editor.isMissing ? "内容文件尚未创建，可导入 JSON 或点击“新增一条”开始。" :
+                            editor.drafts.isEmpty ? "还没有笔记，点击“新增一条”开始。" :
+                            filtered.isEmpty ? "没有匹配的笔记，试试其他关键词或标签。" : "从左侧选择一条笔记。")
                             .foregroundStyle(.secondary).frame(maxWidth: .infinity)
                         Spacer()
                     }
@@ -473,10 +491,10 @@ struct ContentEditorView: View {
                 HStack {
                     if let failure = editor.failure {
                         Text(failure).foregroundStyle(.red).font(.callout)
-                    } else if dirty {
-                        Text("有未保存的修改 · 切换笔记会保留草稿").foregroundStyle(.secondary).font(.callout)
                     } else if let message = editor.message {
                         Text(message).foregroundStyle(.secondary).font(.callout)
+                    } else if dirty {
+                        Text("有未保存的修改 · 切换笔记会保留草稿").foregroundStyle(.secondary).font(.callout)
                     }
                     if editor.loaded && dirty {
                         Spacer()
