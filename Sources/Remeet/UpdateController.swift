@@ -73,8 +73,7 @@ final class UpdateController: ObservableObject {
         if installsAutomatically { install(); return }
         do {
             // A cache cleaner may remove or change the download while the user chose "later".
-            try UpdateFiles.validateApp(app, version: available.map { String($0.release.tagName.drop(while: { $0 == "v" })) },
-                                        architecture: available?.architecture)
+            try UpdateFiles.validateApp(app, version: available?.release.packageVersion, architecture: available?.architecture)
             onManualInstallReady?(app)
         } catch {
             downloadedApp = nil
@@ -185,7 +184,7 @@ final class UpdateController: ObservableObject {
         do {
             let plan = try UpdateInstallation.prepare(app: appURL, candidate: candidate,
                 receipt: directory.appendingPathComponent("installation.json"),
-                version: String(update.release.tagName.drop(while: { $0 == "v" })), architecture: update.architecture)
+                version: update.release.packageVersion, architecture: update.architecture)
             queueInstallation(plan)
             onQuitForInstallation?()
         } catch {

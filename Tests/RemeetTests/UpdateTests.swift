@@ -9,9 +9,10 @@ import RemeetCore
 
 @Suite(.serialized) @MainActor
 struct UpdateTests {
-    func release(_ tag: String = "v0.2.18", prerelease: Bool = false, draft: Bool = false,
-                 architecture: String = "arm64", checksum: Bool = true) throws -> GitHubRelease {
-        let name = "Remeet-\(tag.dropFirst())-\(architecture).zip"
+    func release(_ version: String = "0.2.18", prefixed: Bool = true, prerelease: Bool = false,
+                 draft: Bool = false, architecture: String = "arm64", checksum: Bool = true) throws -> GitHubRelease {
+        let tag = prefixed ? "v" + version : version
+        let name = "Remeet-\(version)-\(architecture).zip"
         let base = "https://github.com/catwithtudou/remeet/releases"
         let names = checksum ? [name, name + ".sha256"] : [name]
         return try JSONDecoder().decode(GitHubRelease.self, from: JSONSerialization.data(withJSONObject: [
@@ -31,22 +32,33 @@ struct UpdateTests {
         }
     }
 
+    @Test(arguments: ["0.2.18", "0.2.19-rc.1", "0.2.20+build.7"], [true, false])
+    func packageSelectionKeepsVersionAndOriginalTag(version: String, prefixed: Bool) throws {
+        let entry = try release(version, prefixed: prefixed)
+        let current = try #require(ReleaseVersion("0.2.17"))
+        let selection = try ReleaseUpdate.select([entry], current: current, includePrereleases: true,
+                                                 development: false, architecture: "arm64")
+        let update = try #require(selection)
+        #expect(update.archive.name == "Remeet-\(version)-arm64.zip")
+        #expect(update.release.tagName == (prefixed ? "v" + version : version))
+    }
+
     @Test func stableDefaultAndExplicitPrereleaseSelectionDoNotDowngrade() throws {
         let current = try #require(ReleaseVersion("0.2.17"))
-        let entries = try [release("v0.2.19", prerelease: true), release(), release("v0.2.20", draft: true)]
+        let entries = try [release("0.2.19", prerelease: true), release(), release("0.2.20", draft: true)]
         let stable = try ReleaseUpdate.select(entries, current: current, includePrereleases: false, development: false, architecture: "arm64")
         #expect(stable?.release.tagName == "v0.2.18")
         let test = try ReleaseUpdate.select(entries, current: current, includePrereleases: true, development: false, architecture: "arm64")
         #expect(test?.release.tagName == "v0.2.19" && test?.release.prerelease == true)
-        #expect(try ReleaseUpdate.select([release("v0.2.17", prerelease: true)], current: current,
+        #expect(try ReleaseUpdate.select([release("0.2.17", prerelease: true)], current: current,
                                        includePrereleases: false, development: true, architecture: "arm64") == nil)
-        #expect(try ReleaseUpdate.select([release("v0.2.17", prerelease: true)], current: current,
+        #expect(try ReleaseUpdate.select([release("0.2.17", prerelease: true)], current: current,
                                        includePrereleases: true, development: false, architecture: "arm64") == nil)
-        #expect(try ReleaseUpdate.select([release("v0.2.16")], current: current,
+        #expect(try ReleaseUpdate.select([release("0.2.16")], current: current,
                                        includePrereleases: true, development: true, architecture: "arm64") == nil)
-        #expect(try ReleaseUpdate.select([release("v0.2.17", prerelease: true)], current: current,
+        #expect(try ReleaseUpdate.select([release("0.2.17", prerelease: true)], current: current,
                                        includePrereleases: true, development: true, architecture: "arm64") != nil)
-        let mislabeled = try release("v0.2.19-rc.1")
+        let mislabeled = try release("0.2.19-rc.1")
         #expect(mislabeled.isPrerelease)
         #expect(try ReleaseUpdate.select([mislabeled], current: current,
                                        includePrereleases: false, development: false, architecture: "arm64") == nil)
@@ -55,7 +67,7 @@ struct UpdateTests {
     @Test func incompleteOrWrongArchitectureReleaseDoesNotFallBackToSourceOrAnOlderPackage() throws {
         let current = try #require(ReleaseVersion("0.2.16"))
         #expect(throws: UpdateFailure.self) {
-            try ReleaseUpdate.select([release("v0.2.18", architecture: "x86_64"), release("v0.2.17")],
+            try ReleaseUpdate.select([release("0.2.18", architecture: "x86_64"), release("0.2.17")],
                                      current: current, includePrereleases: false, development: false, architecture: "arm64")
         }
         #expect(throws: UpdateFailure.self) {

@@ -60,6 +60,8 @@ struct GitHubRelease: Decodable, Sendable {
         case tagName = "tag_name", htmlURL = "html_url"
     }
     var version: ReleaseVersion? { ReleaseVersion(tagName) }
+    // Package names and bundle checks include build metadata that SemVer ordering ignores.
+    var packageVersion: String { String(tagName.drop(while: { $0 == "v" })) }
     var isPrerelease: Bool { prerelease || version?.prerelease.isEmpty == false }
 }
 
@@ -93,7 +95,7 @@ struct ReleaseUpdate: Sendable {
         guard repositoryURL(release.htmlURL, path: "/catwithtudou/remeet/releases/tag/\(release.tagName)") else {
             throw UpdateFailure("发布页面不属于 Remeet 仓库。")
         }
-        let number = String(release.tagName.drop(while: { $0 == "v" }))
+        let number = release.packageVersion
         let names = ["Remeet-\(number)-\(architecture).zip", "Remeet-\(number)-arm64-x86_64.zip", "Remeet-\(number)-x86_64-arm64.zip"]
         guard let archive = names.compactMap({ name in release.assets.first(where: { $0.name == name }) }).first,
               let checksum = release.assets.first(where: { $0.name == archive.name + ".sha256" }),
@@ -175,8 +177,7 @@ struct ReleaseClient: Sendable {
         try UpdateFiles.extract(archive, to: extracted)
         let app = extracted.appendingPathComponent("Remeet.app", isDirectory: true)
         try UpdateFiles.quarantine(app)
-        try UpdateFiles.validateApp(app, version: String(update.release.tagName.drop(while: { $0 == "v" })),
-                                    architecture: update.architecture)
+        try UpdateFiles.validateApp(app, version: update.release.packageVersion, architecture: update.architecture)
         completed = true
         return app
     }
