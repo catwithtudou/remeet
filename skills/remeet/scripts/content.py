@@ -264,8 +264,9 @@ def apply_plan(plan):
         with backup.open('xb') as stream:
             stream.write(current)
     # Recheck immediately before replace. The editor also checks its baseline on save.
-    descriptor, temporary = tempfile.mkstemp(prefix='.remeet-import-', dir=target.parent)
+    temporary = None
     try:
+        descriptor, temporary = tempfile.mkstemp(prefix='.remeet-import-', dir=target.parent)
         with os.fdopen(descriptor, 'wb') as stream:
             stream.write(encoded(result))
             stream.flush()
@@ -280,7 +281,7 @@ def apply_plan(plan):
             backup.unlink(missing_ok=True)
         raise
     finally:
-        if os.path.exists(temporary):
+        if temporary is not None and os.path.exists(temporary):
             os.unlink(temporary)
     if backup is not None:
         # Keep the newest 10 like the app's editor-backups/, always including this one. Only after
