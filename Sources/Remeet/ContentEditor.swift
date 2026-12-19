@@ -228,12 +228,13 @@ final class ContentEditorSession: ObservableObject {
     func save(confirmDiscarded: (([Quote], [Int]) -> Bool)? = nil) -> Bool {
         let quotes = drafts.map(\.quote)
         let discarded = QuoteStore.normalize(quotes).discardedIndices
-        if !discarded.isEmpty,
-           !(confirmDiscarded ?? Self.confirmDiscardedQuotes)(quotes, discarded) { return false }
-        // A modal confirmation runs an event loop; never save an unreviewed replacement draft.
-        guard quotes == drafts.map(\.quote) else {
-            failure = "草稿已变化，请重新检查后保存。"
-            return false
+        if !discarded.isEmpty {
+            guard (confirmDiscarded ?? Self.confirmDiscardedQuotes)(quotes, discarded) else { return false }
+            // A modal confirmation runs an event loop; never save an unreviewed replacement draft.
+            guard quotes == drafts.map(\.quote) else {
+                failure = "草稿已变化，请重新检查后保存。"
+                return false
+            }
         }
         do {
             apply(try model.saveContent(quotes, expectedFileData: fileData))
