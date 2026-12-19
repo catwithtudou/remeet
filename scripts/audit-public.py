@@ -6,7 +6,8 @@ import subprocess
 from pathlib import PurePosixPath
 
 BLOCKED_DIRS = {'.build', 'build', '.venv', '__pycache__', 'xcuserdata', 'imports',
-                'import-backups', 'import-runs', 'exports', 'private', '.local', '.git'}
+                'import-backups', 'import-runs', 'editor-backups', 'draft-exports',
+                'exports', 'private', '.local', '.git'}
 BLOCKED_SUFFIXES = {'.p12', '.pfx', '.pem', '.key', '.cer', '.dmg', '.zip', '.log',
                     '.pyc', '.mobileprovision', '.provisionprofile'}
 LOCAL_DOCUMENTS = {'CONTEXT.md', 'context.md', 'Remeet_MVP_SPEC.md',
@@ -41,7 +42,7 @@ def findings(path, data, mode='100644'):
         result.append('symlink or non-regular Git object')
     if (set(name.parts) & BLOCKED_DIRS or any(p.endswith('.app') for p in name.parts)
             or path in LOCAL_DOCUMENTS or path.startswith('docs/product/')
-            or name.suffix.lower() in BLOCKED_SUFFIXES or name.name in {'.DS_Store', 'quotes.json'}
+            or name.suffix.lower() in BLOCKED_SUFFIXES or name.name in {'.DS_Store', 'quotes.json', 'Remeet-content.json'}
             or (name.name.startswith('.env') and name.name != '.env.example')):
         result.append('local/private/generated file')
     if len(data) > 1024 * 1024:

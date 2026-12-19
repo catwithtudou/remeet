@@ -16,6 +16,12 @@ class PublicAuditTests(unittest.TestCase):
             self.assertIn('local/private/generated file', audit.findings(path, b'content'))
         self.assertIn('symlink or non-regular Git object', audit.findings('external', b'/tmp/file', '120000'))
 
+    def test_rejects_editor_backups_drafts_and_default_saved_export(self):
+        for path in ['data/editor-backups/quotes-123.json', 'draft-exports/Remeet-draft-123.json',
+                     'copy/Remeet-content.json']:
+            with self.subTest(path=path):
+                self.assertIn('local/private/generated file', audit.findings(path, b'[{"text":"sample"}]'))
+
     def test_detects_private_material_without_returning_its_value(self):
         fixtures = [('/Users/' + 'example' + '/notes', 'personal absolute path'),
                     ('ghp_' + 'a' * 36, 'access token'),
@@ -36,6 +42,7 @@ class PublicAuditTests(unittest.TestCase):
     def test_allows_public_sources_and_synthetic_samples(self):
         self.assertEqual(audit.findings('README.md', b'https://github.com/owner/remeet'), [])
         self.assertEqual(audit.findings('quotes.example.json', '[{"text":"示例"}]'.encode()), [])
+        self.assertEqual(audit.findings('docs/Remeet-content.example.json', b'[]'), [])
         self.assertEqual(audit.findings('.env.example', b'# put local configuration in .env'), [])
 
 

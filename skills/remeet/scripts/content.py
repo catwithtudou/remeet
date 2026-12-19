@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import uuid
 import zipfile
 from datetime import datetime, timezone
@@ -67,6 +68,21 @@ def write_new(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open('xb') as stream:
         stream.write(encoded(value))
+
+
+def write_plan(output, plan):
+    path = Path(output)
+    # mkdir must not create a missing target while walking through "target/../plan.json".
+    for index, part in enumerate(path.parts):
+        if part == '..' and not Path(*path.parts[:index]).is_dir():
+            raise ValueError('预览输出路径中的 .. 必须经过已有目录，请检查 --output')
+    target, preview = Path(plan['target']), path.parent.resolve() / path.name
+    if sys.platform == 'darwin':
+        # A missing target has no inode. Reserve case and Unicode aliases on macOS.
+        target, preview = (Path(unicodedata.normalize('NFD', str(p)).casefold()) for p in (target, preview))
+    if preview.is_relative_to(target) or target.is_relative_to(preview):
+        raise ValueError('预览输出与内容文件路径冲突，请用 --output 指定独立的计划文件')
+    write_new(path, plan)
 
 
 class Node:
@@ -341,7 +357,7 @@ def main():
             print(json.dumps(summary, ensure_ascii=False))
         elif args.command == 'plan':
             result = create_plan(args.input, args.target, args.mode)
-            write_new(args.output, result)
+            write_plan(args.output, result)
             print(json.dumps(result['summary'], ensure_ascii=False))
         else:
             plan = read_json(args.plan)

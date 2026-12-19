@@ -47,17 +47,6 @@ REMEET_DATA_DIR="$PWD/build/qa-data" REMEET_DEFAULTS_SUITE=local.Remeet.qa \
 - App files guard `import RemeetCore` with `#if SWIFT_PACKAGE`, and RemeetCore API used by the app must be `public`.
 - `project.pbxproj` is maintained by hand. A new source file must also be added there (file ref + group + sources build phase).
 
-**One executable, several modes** (`App.swift`, `RemeetApp.main`):
-- `--install-update <plan.json>`: a copy of the app runs as the update helper (`UpdateInstaller.run`).
-- `--reload-content <path>`: a headless CLI that asks the running instance to reload over `DistributedNotificationCenter` and prints a JSON reply (`ContentReloadBridge`).
-- DEBUG only: `--preview` and `--settings`, plus a "模拟定时触发" menu item.
-- Otherwise it runs as an accessory app with a status item.
-
-**Runtime wiring.** `AppDelegate` owns `RecallModel`, `UpdateController` and `ContentEditorSession` (in `ContentEditor.swift`), and rebuilds the status menu in `menuNeedsUpdate`. `RecallModel` is the hub:
-- It combines `QuoteStore` (file), `PreferenceStore` (UserDefaults), `QuoteSelection` (random current entry), `ActivityGate` (sleep/screen sleep/session/lock reasons) and `RecallScheduler`.
-- It pushes state to `NotchPanelController` through `syncPanel()`.
-- `NotchPanelController` hosts the SwiftUI card in a non-activating `NSPanel` and drives `PresentationState`, a pure state machine for hover and reading deadlines that uses monotonic time.
-
 **Quit/close always goes through draft protection.** `applicationShouldTerminate` calls `updater.prepareToTerminate(protectDrafts:)`, which calls `ContentEditorSession.prepareToClose`. The editor window close, ⌘Q and update-and-restart all share this path. Don't add exit paths that skip it.
 
 **Content invariants (`QuoteStore`).**
@@ -74,16 +63,8 @@ REMEET_DATA_DIR="$PWD/build/qa-data" REMEET_DEFAULTS_SUITE=local.Remeet.qa \
 - `now`, `calendar` and `armTimer` are injectable for tests.
 
 **In-app updates.**
-- `ReleaseUpdate.swift` handles the GitHub Releases client, semver and channel selection, paging through the releases list instead of using `latest`.
-- `UpdateController` handles UI state, download and verification.
-- `UpdateInstaller.swift` (`UpdateFiles`, the helper process, `RENAME_SWAP`, rollback) handles installation.
 - Automatic replacement is off (`UpdateController.installsAutomatically` defaults to `false`; only tests turn it on). Current ad-hoc builds download, verify, then guide a manual Finder replacement; Finder is revealed only after draft protection allows quitting. Quarantine is never removed and Gatekeeper is never bypassed. Signing alone must not re-enable it (see `docs/UPDATING.md`).
 - Read `docs/UPDATING.md` before changing this flow.
-
-**Other parts of the repo.**
-- `skills/remeet/` is an optional agent skill. Its Python helper `scripts/content.py` (`convert`/`plan`/`apply`) is tested by `Tests/test_content_skill.py`.
-- `website/dist/` is a static site deployed by `.github/workflows/pages.yml`.
-- The app does not depend on either.
 
 ## Compatibility contracts. Do not rename these.
 
