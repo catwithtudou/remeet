@@ -123,7 +123,8 @@ final class ContentEditorSession: ObservableObject {
     }
 
     func previewSelected() {
-        guard loaded, !dirty, let quote = selectedDraft?.quote else { return }
+        guard loaded, !dirty, let text = selectedDraft?.text,
+              let quote = model.store.quotes.first(where: { $0.text == text }) else { return }
         model.preview(quote)
     }
 
@@ -219,7 +220,11 @@ final class ContentEditorSession: ObservableObject {
 
     func load() {
         do {
-            apply(try model.store.editorSnapshot())
+            let snapshot = try model.store.editorSnapshot()
+            if !loaded || snapshot.fileData != fileData {
+                model.reload()
+            }
+            apply(snapshot)
             message = nil
         } catch { failure = "无法载入内容：\(error.localizedDescription)" }
     }

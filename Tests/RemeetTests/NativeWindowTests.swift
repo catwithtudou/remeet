@@ -444,7 +444,11 @@ struct NativeWindowTests {
         #expect(!editor.confirmImport())
         #expect(editor.importFailure != nil && editor.pendingImport?.id == previewID)
         #expect(editor.drafts.map(\.quote) == drafts && editor.drafts.map(\.id) == ids)
-        #expect(model.store.quotes == snapshot.quotes)
+        if reason == "reload" {
+            #expect(model.store.quotes == [Quote(text: "外部新增")])
+        } else {
+            #expect(model.store.quotes == snapshot.quotes)
+        }
         if reason == "target-change" || reason == "reload" { #expect(try Data(contentsOf: model.store.fileURL) == external) }
         else if reason == "target-delete" { #expect(!FileManager.default.fileExists(atPath: model.store.fileURL.path)) }
         else if reason != "unreadable-target" { #expect(try Data(contentsOf: model.store.fileURL) == snapshot.fileData) }
@@ -927,6 +931,61 @@ struct NativeWindowTests {
         #expect(editor.filteredDrafts.isEmpty)
         #expect(editor.selectedID == nil)
         #expect(editor.dirty)
+    }
+
+    @Test func previewUsesSavedContentAfterEmptySourceAndReload() throws {
+        let (model, directory, cleanUp) = try makeEditorFixture("Remeet.preview-source-reload")
+        defer { cleanUp() }
+        _ = try model.saveContent([Quote(text: "已有内容")], expectedFileData: nil)
+        model.start()
+        let editor = ContentEditorSession(model: model)
+        editor.load()
+        let incoming = directory.appendingPathComponent("incoming.json")
+        try Data(#"[{"text":"空来源笔记","source":""}]"#.utf8).write(to: incoming)
+        editor.previewImport(from: incoming)
+        #expect(editor.pendingImport?.preview.addedCount == 1)
+        #expect(editor.confirmImport())
+        editor.searchText = "空来源笔记"
+        editor.selectSearchResult()
+        editor.previewSelected()
+        #expect(model.panel.displayedQuote?.text == "空来源笔记")
+        #expect(model.panel.displayedQuote?.source == "")
+        model.panel.collapse(immediately: true)
+        let current = model.currentQuote
+        let due = model.nextRecallDate
+
+        try Data(#"[{"text":"已有内容"},{"text":"空来源笔记","source":""},{"text":"外部新增","source":"外部"}]"#.utf8)
+            .write(to: directory.appendingPathComponent("quotes.json"))
+        editor.load()
+        #expect(model.currentQuote == current)
+        #expect(model.nextRecallDate == due)
+        #expect(!model.panel.isPresented)
+        editor.searchText = "外部新增"
+        editor.selectSearchResult()
+        editor.previewSelected()
+        #expect(model.panel.displayedQuote?.text == "外部新增")
+        #expect(model.panel.displayedQuote?.source == "外部")
+    }
+
+    @Test func firstEditorLoadSyncsContentChangedAfterAppLaunch() throws {
+        let (model, directory, cleanUp) = try makeEditorFixture("Remeet.preview-first-load")
+        defer { cleanUp() }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("quotes.json")
+        try Data(#"[{"text":"启动时内容"}]"#.utf8).write(to: file)
+        model.start()
+        let current = model.currentQuote
+        let due = model.nextRecallDate
+        try Data(#"[{"text":"启动时内容"},{"text":"外部新增"}]"#.utf8).write(to: file)
+        let editor = ContentEditorSession(model: model)
+        editor.load()
+        editor.searchText = "外部新增"
+        editor.selectSearchResult()
+        #expect(model.currentQuote == current)
+        #expect(model.nextRecallDate == due)
+        #expect(!model.panel.isPresented)
+        editor.previewSelected()
+        #expect(model.panel.displayedQuote?.text == "外部新增")
     }
 
     @Test func panelResizesHostedContentExactlyAndNeverBecomesKey() throws {
