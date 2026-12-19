@@ -183,9 +183,11 @@ class ContentSkillTests(unittest.TestCase):
         (backups / 'notes.txt').write_text('不是备份')
         plan = content.create_plan(self.input([{'text': '新'}]), self.target, 'merge')
         # A failed write keeps every old backup and leaves no redundant copy of the unchanged target.
-        with patch.object(content.os, 'replace', side_effect=OSError('写入失败')), self.assertRaises(OSError):
-            content.apply_plan(plan)
-        self.assertEqual(len(list(backups.glob('quotes-*.json'))), 12)
+        old = set(backups.iterdir())
+        for module, operation in [(content.os, 'replace'), (content.tempfile, 'mkstemp')]:
+            with patch.object(module, operation, side_effect=OSError(operation)), self.assertRaisesRegex(OSError, operation):
+                content.apply_plan(plan)
+            self.assertEqual(set(backups.iterdir()), old)
         # A target changed during apply keeps the backup: it may be the only copy of those bytes.
         original = self.target.read_bytes()
         with patch.object(content.os, 'fsync', side_effect=lambda _: self.seed([{'text': '外部改动'}])), \
@@ -201,6 +203,23 @@ class ContentSkillTests(unittest.TestCase):
         self.assertEqual([name for name in kept if name.startswith('quotes-old-')],
                          [f'quotes-old-{index:02d}.json' for index in range(3, 12)])
         self.assertTrue((backups / 'notes.txt').exists())
+
+    def test_temp_creation_failure_keeps_original_backup_if_target_changed(self):
+        self.seed([{'text': '旧'}])
+        original = self.target.read_bytes()
+        plan = content.create_plan(self.input([{'text': '新'}]), self.target, 'merge')
+        external = content.encoded([{'text': '外部改动'}])
+
+        def fail_creation(**kwargs):
+            self.target.write_bytes(external)
+            raise OSError('无法创建临时文件')
+
+        with patch.object(content.tempfile, 'mkstemp', side_effect=fail_creation), \
+                self.assertRaisesRegex(OSError, '无法创建临时文件'):
+            content.apply_plan(plan)
+        self.assertEqual(self.target.read_bytes(), external)
+        backups = self.target.parent / 'import-backups'
+        self.assertEqual([p.read_bytes() for p in backups.iterdir()], [original])
 
     def test_stale_preview_and_changed_result_are_rejected(self):
         self.seed([{'text': '旧'}])
