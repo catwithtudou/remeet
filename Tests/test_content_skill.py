@@ -2,6 +2,8 @@ import importlib.util
 import json
 import os
 import plistlib
+import subprocess
+import sys
 from unittest.mock import patch
 from types import SimpleNamespace
 from pathlib import Path
@@ -93,6 +95,68 @@ class ContentSkillTests(unittest.TestCase):
         self.assertEqual(content.normalize([{'text': ' A '}, {'text': 'A'}, {'text': ' \n'}]), [{'text': 'A'}])
         for value in [{}, [{'text': 1}], [{'text': 'a', 'source': None}], [{'text': 'a', 'extra': 1}]]:
             with self.assertRaises(ValueError): content.normalize(value)
+
+    def run_plan(self, target, output):
+        return subprocess.run([sys.executable, str(SCRIPT), 'plan', self.incoming,
+                               '--target', target, '--output', output], cwd=self.root,
+                              env=dict(os.environ, HOME=str(self.root)), capture_output=True, text=True)
+
+    def test_plan_rejects_output_conflicts_before_first_write(self):
+        self.input([{'text': '候选'}])
+        (self.root / 'link').symlink_to(self.root, target_is_directory=True)
+        (self.root / 'sub').mkdir()
+        cases = [('same.json', 'same.json'), ('app/quotes.json', 'link/app/quotes.json'),
+                 ('notes.json', 'sub/../notes.json'),
+                 ('nested.json', 'nested.json/plan.json'), ('missing/quotes.json', 'missing')]
+        if sys.platform == 'darwin':
+            cases.extend([('Notes/quotes.json', 'notes/QUOTES.json'), ('café.json', 'cafe\u0301.json')])
+        for target, output in cases:
+            with self.subTest(target=target, output=output):
+                result = self.run_plan(self.root / target, output)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('预览输出', result.stderr)
+                self.assertFalse((self.root / target).exists())
+                self.assertFalse((self.root / output).exists())
+
+    def test_plan_allows_separate_output_and_preserves_existing_files(self):
+        self.input([{'text': '候选'}])
+        output = self.root / 'preview' / 'quotes.json'
+        result = self.run_plan(self.target, output)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(content.read_json(output)['target'], str(self.target.resolve()))
+        self.assertFalse(self.target.exists())
+        self.seed([{'text': '旧'}])
+        for path in [self.target, output]:
+            original = path.read_bytes()
+            self.assertNotEqual(self.run_plan(self.target, path).returncode, 0)
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_plan_output_keeps_literal_tilde(self):
+        self.input([{'text': '候选'}])
+        for output in ['~候选.json', '~/plan.json']:
+            with self.subTest(output=output):
+                result = self.run_plan('~/app/quotes.json', output)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(content.read_json(self.root / output)['target'], str(self.target.resolve()))
+
+    def test_plan_parent_traversal_requires_existing_directories(self):
+        self.input([{'text': '候选'}])
+        target = self.root / 'scratch'
+        for parent in [target, self.incoming]:
+            with self.subTest(parent=parent.name):
+                filename = parent.name + '-plan.json'
+                result = self.run_plan(target, parent / '..' / filename)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('预览输出', result.stderr)
+                self.assertFalse((self.root / filename).exists())
+                self.assertFalse(target.exists())
+
+        folder = self.root / 'exists'
+        folder.mkdir()
+        output = folder / '..' / 'plan.json'
+        result = self.run_plan(target, output)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(content.read_json(output)['target'], str(target.resolve()))
 
     def test_merge_preview_is_read_only_apply_backs_up_and_repeat_is_noop(self):
         self.seed([{'text': '旧', 'source': '原来源'}])

@@ -13,6 +13,9 @@ imports/
 import-backups/
 # User content, local configuration and release/signing material.
 quotes.json
+editor-backups/
+draft-exports/
+Remeet-content.json
 exports/
 private/
 .local/
