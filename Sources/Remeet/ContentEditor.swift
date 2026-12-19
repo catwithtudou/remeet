@@ -140,6 +140,9 @@ final class ContentEditorSession: ObservableObject {
         return zip(drafts, baseline).contains { draft, saved in draft.quote != saved }
     }
 
+    @Published private(set) var isUnreadable = false
+    var isMissing: Bool { loaded && fileData == nil && !isUnreadable }
+
     init(model: RecallModel) { self.model = model }
 
     struct PendingImport: Identifiable {
@@ -226,7 +229,10 @@ final class ContentEditorSession: ObservableObject {
             }
             apply(snapshot)
             message = nil
-        } catch { failure = "无法载入内容：\(error.localizedDescription)" }
+        } catch {
+            isUnreadable = true
+            failure = "无法载入内容：\(error.localizedDescription)"
+        }
     }
 
     @discardableResult
@@ -346,6 +352,7 @@ final class ContentEditorSession: ObservableObject {
         baseline = drafts.map(\.quote)
         fileData = snapshot.fileData
         loaded = true
+        isUnreadable = false
         failure = nil
         importFailure = nil
     }
@@ -464,7 +471,10 @@ struct ContentEditorView: View {
                         }
                     } else {
                         Spacer()
-                        Text(editor.drafts.isEmpty ? "还没有笔记，点击“新增一条”开始。" : filtered.isEmpty ? "没有匹配的笔记，试试其他关键词或标签。" : "从左侧选择一条笔记。")
+                        Text(editor.isUnreadable ? "暂时无法读取笔记，原文件未被修改。请打开数据目录检查文件，处理后重新载入。" :
+                            editor.isMissing ? "内容文件尚未创建，可导入 JSON 或点击“新增一条”开始。" :
+                            editor.drafts.isEmpty ? "还没有笔记，点击“新增一条”开始。" :
+                            filtered.isEmpty ? "没有匹配的笔记，试试其他关键词或标签。" : "从左侧选择一条笔记。")
                             .foregroundStyle(.secondary).frame(maxWidth: .infinity)
                         Spacer()
                     }

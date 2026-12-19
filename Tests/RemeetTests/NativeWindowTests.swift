@@ -479,6 +479,7 @@ struct NativeWindowTests {
         try Data(#"[{"text":"首次导入","tags":["阅读"]}]"#.utf8).write(to: source)
         let editor = ContentEditorSession(model: model)
         editor.load()
+        #expect(editor.loaded && editor.isMissing && !editor.isUnreadable)
         editor.previewImport(from: source)
         #expect(!FileManager.default.fileExists(atPath: model.store.fileURL.path))
         #expect(editor.confirmImport())
@@ -986,6 +987,59 @@ struct NativeWindowTests {
         #expect(!model.panel.isPresented)
         editor.previewSelected()
         #expect(model.panel.displayedQuote?.text == "外部新增")
+    }
+
+    @Test(arguments: ["missing", "invalid"])
+    func unreadableContentDoesNotLookLikeAnEmptyPool(kind: String) throws {
+        let (model, directory, cleanUp) = try makeEditorFixture("Remeet.unreadable-\(kind)")
+        defer { cleanUp() }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("quotes.json")
+        if kind == "missing" {
+            try? FileManager.default.removeItem(at: file)
+        } else {
+            try Data(#"[{"text":"完整内容"}]"#.utf8).write(to: file)
+        }
+        model.start()
+        let current = model.currentQuote
+        let due = model.nextRecallDate
+        let editor = ContentEditorSession(model: model)
+        if kind == "missing" {
+            try? FileManager.default.removeItem(at: file)
+        } else {
+            try Data("{".utf8).write(to: file)
+        }
+        editor.load()
+        #expect(kind == "missing" ? editor.isMissing : editor.isUnreadable)
+        #expect(editor.drafts.isEmpty)
+        #expect(kind == "missing" ? editor.failure == nil : editor.failure != nil)
+        if kind == "invalid" {
+            #expect(try Data(contentsOf: file) == Data("{".utf8))
+        } else {
+            #expect(!FileManager.default.fileExists(atPath: file.path))
+        }
+        #expect(model.currentQuote == current)
+        #expect(model.nextRecallDate == due)
+        #expect(!model.panel.isPresented)
+    }
+
+    @Test func reloadAfterLoadedContentCorruptionDoesNotLookLikeAnEmptyPool() throws {
+        let (model, directory, cleanUp) = try makeEditorFixture("Remeet.unreadable-reload")
+        defer { cleanUp() }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("quotes.json")
+        try Data("[]".utf8).write(to: file)
+        model.start()
+        let editor = ContentEditorSession(model: model)
+        editor.load()
+        #expect(editor.loaded && !editor.isUnreadable && editor.drafts.isEmpty)
+        try Data("{".utf8).write(to: file)
+        editor.load()
+        #expect(editor.isUnreadable)
+        #expect(editor.drafts.isEmpty)
+        #expect(editor.failure != nil)
+        #expect(try Data(contentsOf: file) == Data("{".utf8))
+        #expect(!model.panel.isPresented)
     }
 
     @Test func panelResizesHostedContentExactlyAndNeverBecomesKey() throws {
