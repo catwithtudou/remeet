@@ -119,20 +119,25 @@ struct NativeWindowTests {
         #expect(isReleased()) // Observers and timers must not retain a stopped model.
     }
 
-    @Test(arguments: [100, 1_000, 10_000])
-    func contentScaleRoundTrip(count: Int) throws {
+    private func makeEditorFixture(_ name: String) throws -> (model: RecallModel, directory: URL, cleanUp: @MainActor () -> Void) {
         _ = NSApplication.shared
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let suite = testDefaultsSuite("Remeet.scale")
+        let suite = testDefaultsSuite(name)
         let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.set(false, forKey: "showIndicator")
         defaults.set(false, forKey: "hoverPresent")
+        defaults.set(false, forKey: "showIndicator")
         let model = RecallModel(dataDirectory: directory, userDefaults: defaults)
-        defer {
+        return (model, directory, {
             model.shutdown()
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: directory)
-        }
+        })
+    }
+
+    @Test(arguments: [100, 1_000, 10_000])
+    func contentScaleRoundTrip(count: Int) throws {
+        let (model, directory, cleanUp) = try makeEditorFixture("Remeet.scale")
+        defer { cleanUp() }
         let quotes = (0..<count).map {
             Quote(text: "示例笔记 \($0)\n" + String(repeating: "保留原文与上下文。", count: 12),
                   source: "示例来源 \($0 % 20)", tags: ["主题\($0 % 10)", "阅读"])
@@ -188,18 +193,8 @@ struct NativeWindowTests {
     }
 
     @Test func savedExportIgnoresDraftsAndFiltersAndRoundTripsThroughImport() throws {
-        _ = NSApplication.shared
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let suite = testDefaultsSuite("Remeet.saved-export")
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.set(false, forKey: "showIndicator")
-        defaults.set(false, forKey: "hoverPresent")
-        let model = RecallModel(dataDirectory: directory, userDefaults: defaults)
-        defer {
-            model.shutdown()
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: directory)
-        }
+        let (model, directory, cleanUp) = try makeEditorFixture("Remeet.saved-export")
+        defer { cleanUp() }
         let original = Data(#"[ {"text":"第一段\n  第二段 🌱","source":"中文来源","tags":["阅读","工作"],"extra":"保留原字节"}, {"text":"未筛选的笔记"} ]"#.utf8)
         try model.store.initializeIfMissing(sample: original)
         model.start()
@@ -349,18 +344,8 @@ struct NativeWindowTests {
     }
 
     @Test func jsonImportCancelConfirmAndRepeatPreserveContentAndSchedule() throws {
-        _ = NSApplication.shared
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let suite = testDefaultsSuite("Remeet.import-tests")
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.set(false, forKey: "hoverPresent")
-        defaults.set(false, forKey: "showIndicator")
-        let model = RecallModel(dataDirectory: directory, userDefaults: defaults)
-        defer {
-            model.shutdown()
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: directory)
-        }
+        let (model, directory, cleanUp) = try makeEditorFixture("Remeet.import-tests")
+        defer { cleanUp() }
         let original = Data(#"[ { "text": "已有", "source": "旧来源", "tags": ["旧标签"] } ]"#.utf8)
         try model.store.initializeIfMissing(sample: original)
         model.start()
@@ -585,18 +570,8 @@ struct NativeWindowTests {
     }
 
     @Test func saveWarningsProtectAllDraftsAndCloseUsesTheSameConfirmation() throws {
-        _ = NSApplication.shared
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let suite = testDefaultsSuite("Remeet.save-warning-tests")
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.set(false, forKey: "hoverPresent")
-        defaults.set(false, forKey: "showIndicator")
-        let model = RecallModel(dataDirectory: directory, userDefaults: defaults)
-        defer {
-            model.shutdown()
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: directory)
-        }
+        let (model, _, cleanUp) = try makeEditorFixture("Remeet.save-warning-tests")
+        defer { cleanUp() }
         let initial = try model.saveContent([Quote(text: "A"), Quote(text: "待删除")], expectedFileData: nil)
         let editor = ContentEditorSession(model: model)
         editor.load()
@@ -647,18 +622,8 @@ struct NativeWindowTests {
     }
 
     @Test func conflictingDraftExportPreservesAllEntriesAndDoesNotResolveTheConflict() throws {
-        _ = NSApplication.shared
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let suite = testDefaultsSuite("Remeet.draft-export-tests")
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.set(false, forKey: "hoverPresent")
-        defaults.set(false, forKey: "showIndicator")
-        let model = RecallModel(dataDirectory: directory, userDefaults: defaults)
-        defer {
-            model.shutdown()
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: directory)
-        }
+        let (model, _, cleanUp) = try makeEditorFixture("Remeet.draft-export-tests")
+        defer { cleanUp() }
         let original = [Quote(text: "原文"), Quote(text: "待删除")]
         _ = try model.saveContent(original, expectedFileData: nil)
         model.start()
@@ -746,18 +711,8 @@ struct NativeWindowTests {
     }
 
     @Test func deletedDraftsUndoInOrderAndBackupRecoveryRemainsAnExplicitSave() throws {
-        _ = NSApplication.shared
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let suite = testDefaultsSuite("Remeet.recovery-tests")
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.set(false, forKey: "hoverPresent")
-        defaults.set(false, forKey: "showIndicator")
-        let model = RecallModel(dataDirectory: directory, userDefaults: defaults)
-        defer {
-            model.shutdown()
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: directory)
-        }
+        let (model, directory, cleanUp) = try makeEditorFixture("Remeet.recovery-tests")
+        defer { cleanUp() }
         let original = [Quote(text: "A", source: "来源", tags: ["阅读"]), Quote(text: "B"), Quote(text: "C")]
         _ = try model.saveContent(original, expectedFileData: nil)
         model.start()
@@ -839,18 +794,8 @@ struct NativeWindowTests {
     }
 
     @Test func tagsOrganizeDraftsWithoutFilteringTheRecallPool() throws {
-        _ = NSApplication.shared
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let suite = testDefaultsSuite("Remeet.tag-tests")
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.set(false, forKey: "hoverPresent")
-        defaults.set(false, forKey: "showIndicator")
-        let model = RecallModel(dataDirectory: directory, userDefaults: defaults)
-        defer {
-            model.shutdown()
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: directory)
-        }
+        let (model, _, cleanUp) = try makeEditorFixture("Remeet.tag-tests")
+        defer { cleanUp() }
         _ = try model.saveContent([Quote(text: "A", source: "Book", tags: ["工作"]), Quote(text: "B")], expectedFileData: nil)
         model.start()
         let due = model.nextRecallDate
@@ -937,18 +882,8 @@ struct NativeWindowTests {
     }
 
     @Test func contentSearchKeepsDraftsAndPreviewDoesNotChangeRecallSelection() throws {
-        _ = NSApplication.shared
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let suite = testDefaultsSuite("Remeet.content-browser-tests")
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.set(false, forKey: "hoverPresent")
-        defaults.set(false, forKey: "showIndicator")
-        let model = RecallModel(dataDirectory: directory, userDefaults: defaults)
-        defer {
-            model.shutdown()
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: directory)
-        }
+        let (model, _, cleanUp) = try makeEditorFixture("Remeet.content-browser-tests")
+        defer { cleanUp() }
         _ = try model.saveContent([Quote(text: "阅读笔记", source: "Book"), Quote(text: "工作想法", source: "Idea")], expectedFileData: nil)
         model.start()
         let editor = ContentEditorSession(model: model)
